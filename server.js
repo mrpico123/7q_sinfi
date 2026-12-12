@@ -64,28 +64,30 @@ app.post('/api/ask', async (req, res) => {
   if (limited(req.ip)) return res.status(429).json({ text: 'Çox sual verdiniz, bir az gözləyin.' });
   const q = String(req.body.question || '').trim().slice(0, 300);
   if (!q) return res.status(400).json({ text: 'Sual boşdur.' });
-  if (!process.env.ANTHROPIC_API_KEY) return res.status(500).json({ text: 'Köməkçi hələ qurulmayıb.' });
+  if (!process.env.GEMINI_API_KEY) return res.status(500).json({ text: 'Köməkçi hələ qurulmayıb.' });
   try {
     const r = await pool.query('SELECT title, body FROM announcements ORDER BY ts DESC LIMIT 10');
     const ann = r.rows.map(a => `${a.title}: ${a.body}`).join('\n') || 'yoxdur';
-    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01'
+        'x-goog-api-key': process.env.GEMINI_API_KEY
       },
       body: JSON.stringify({
-        model: 'claude-haiku-5-5',
-        max_tokens: 400,
-        system: `Sən 7q sinfinin sayt köməkçisisən. Yalnız Azərbaycan dilində, qısa və mehriban cavab ver. Yalnız aşağıdakı məlumata əsaslan, bilmədiyin şeyi uydurma və sinif rəhbərinə müraciət etməyi tövsiyə et. Sinif və məktəblə əlaqəsi olmayan suallara cavab vermə.\n${CLASS_INFO}\nElanlar:\n${ann}`,
-        messages: [{ role: 'user', content: q }]
+        systemInstruction: { parts: [{ text: `Sən 7q sinfinin sayt köməkçisisən. Yalnız Azərbaycan dilində, qısa və mehriban cavab ver. Yalnız aşağıdakı məlumata əsaslan, bilmədiyin şeyi uydurma və sinif rəhbərinə müraciət etməyi tövsiyə et. Sinif və məktəblə əlaqəsi olmayan suallara cavab vermə.\n${CLASS_INFO}\nElanlar:\n${ann}` }] },
+        contents: [{ role: 'user', parts: [{ text: q }] }],
+        generationConfig: { maxOutputTokens: 1000 }
       })
     });
     const data = await resp.json();
-    const text = (data.content || []).map(c => c.text || '').join('').trim();
+    const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+    const text = parts.map(p => p.text || '').join('').trim();
+    if (!text) console.error('Gemini cavabı:', JSON.stringify(data).slice(0, 300));
     res.json({ text: text || 'İndi cavab verə bilmədim.' });
   } catch (e) {
+    console.error(e.message);
     res.status(500).json({ text: 'İndi cavab verə bilmədim. Bir az sonra yoxlayın.' });
   }
 });
