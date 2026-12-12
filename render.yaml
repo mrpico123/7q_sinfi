@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: sinif-7q
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sinif-7q-db
+          property: connectionString
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+databases:
+  - name: sinif-7q-db
+    plan: free
