@@ -16,13 +16,8 @@ pool.query(`CREATE TABLE IF NOT EXISTS announcements (
   id SERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT DEFAULT '', ts BIGINT NOT NULL)`)
   .catch(e => console.error('DB xətası:', e.message));
 
-// Sinif məlumatı: bunu real cədvəllə əvəz edin
-const CLASS_INFO = `7q sinfi. Dərs cədvəli (nümunə):
-Bazar ertəsi: Azərbaycan dili, Riyaziyyat, İngilis dili, Biologiya, Bədən tərbiyəsi, Musiqi
-Çərşənbə axşamı: Riyaziyyat, Tarix, Coğrafiya, Azərbaycan dili, Rus dili, Bədən tərbiyəsi
-Çərşənbə: Fizika, Azərbaycan dili, Riyaziyyat, Tarix, Təsviri incəsənət, Rus dili
-Cümə axşamı: İngilis dili, Riyaziyyat, Kimya, Fizika, Ədəbiyyat, Coğrafiya
-Cümə: Ədəbiyyat, Biologiya, İnformatika, Riyaziyyat, Texnologiya, Sinif saatı`;
+// Sinif məlumatı: lazım olsa buranı dəyişin
+const CLASS_INFO = `Sinif: 7q. Məktəb: Ankara məktəb-liseyi, Bakı. Sinif rəhbəri: İlyasova Aytəkin. Şagird sayı: 24. Növbə: I növbə.\nDərs cədvəli (hər həftə təkrarlanır, şənbə və bazar günü dərs yoxdur):\nBazar ertəsi: Təsviri incəsənət, Coğrafiya, Tarix, İngilis dili, Riyaziyyat, İnformatika, Azərbaycan dili\nÇərşənbə axşamı: Riyaziyyat, İngilis dili, Fizika, Rus dili, Azərbaycan dili, Bədən tərbiyəsi, Ədəbiyyat\nÇərşənbə: Musiqi, Azərbaycan dili, Coğrafiya, Riyaziyyat, Bədən tərbiyəsi, Biologiya, Riyaziyyat\nCümə axşamı: Fizika, Tarix, İngilis dili, Kimya, Texnologiya, Riyaziyyat, İnformatika\nCümə: Kimya, İngilis dili, Azərbaycan dili, Biologiya, Riyaziyyat, Fizika`;
 
 const isAdmin = req => !!process.env.ADMIN_PASSWORD && req.get('x-admin-password') === process.env.ADMIN_PASSWORD;
 
@@ -64,31 +59,37 @@ app.post('/api/ask', async (req, res) => {
   const q = String(req.body.question || '').trim().slice(0, 300);
   if (!q) return res.status(400).json({ text: 'Sual boşdur.' });
   if (!process.env.GEMINI_API_KEY) return res.status(500).json({ text: 'Köməkçi hələ qurulmayıb.' });
+  let ann = 'yoxdur';
   try {
     const r = await pool.query('SELECT title, body FROM announcements ORDER BY ts DESC LIMIT 10');
-    const ann = r.rows.map(a => `${a.title}: ${a.body}`).join('\n') || 'yoxdur';
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-goog-api-key': process.env.GEMINI_API_KEY
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: `Sən 7q sinfinin sayt köməkçisisən. Yalnız Azərbaycan dilində, qısa və mehriban cavab ver. Sənin bildiyin məlumat yalnız dərs cədvəli və elanlardır. Yalnız aşağıdakı məlumata əsaslan, bilmədiyin şeyi uydurma və sinif rəhbərinə müraciət etməyi tövsiyə et. Sinif və məktəblə əlaqəsi olmayan suallara cavab vermə.\n${CLASS_INFO}\nElanlar:\n${ann}` }] },
-        contents: [{ role: 'user', parts: [{ text: q }] }],
-        generationConfig: { maxOutputTokens: 1000, thinkingConfig: { thinkingBudget: 0 } }
-      })
-    });
-    const data = await resp.json();
-    const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-    const text = parts.map(p => p.text || '').join('').trim();
-    if (!text) console.error('Gemini xətası:', resp.status, JSON.stringify(data).slice(0, 500));
-    res.json({ text: text || 'İndi cavab verə bilmədim.' });
-  } catch (e) {
-    console.error(e.message);
-    res.status(500).json({ text: 'İndi cavab verə bilmədim. Bir az sonra yoxlayın.' });
+    ann = r.rows.map(a => `${a.title}: ${a.body}`).join('\n') || 'yoxdur';
+  } catch (e) { console.error('DB xətası:', e.message); }
+
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Baku' });
+  const system = `Bugünün tarixi (Bakı): ${today}. Sən 7q sinfinin sayt köməkçisisən. Yalnız Azərbaycan dilində, qısa və mehriban cavab ver. Yalnız aşağıdakı məlumata əsaslan. "Sabah" və ya "bu gün" deyilərsə, yuxarıdakı tarixə görə cədvəldən düzgün günü tap. Bilmədiyin şeyi uydurma, sinif rəhbərinə müraciət etməyi tövsiyə et. Sinif və məktəblə əlaqəsi olmayan suallara cavab vermə.\n${CLASS_INFO}\nElanlar:\n${ann}`;
+  const models = [process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'].filter(Boolean);
+
+  for (const model of models) {
+    try {
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text: q }] }],
+          generationConfig: { maxOutputTokens: 2000 }
+        })
+      });
+      const data = await resp.json();
+      const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+      const text = parts.map(p => p.text || '').join('').trim();
+      if (text) return res.json({ text });
+      console.error(`Gemini xətası (${model}):`, resp.status, JSON.stringify(data).slice(0, 500));
+    } catch (e) {
+      console.error(`Gemini xətası (${model}):`, e.message);
+    }
   }
+  res.status(500).json({ text: 'İndi cavab verə bilmədim. Bir az sonra yoxlayın.' });
 });
 
 app.listen(process.env.PORT || 3000, () => console.log('İşləyir'));
