@@ -10,10 +10,11 @@ services:
         fromDatabase:
           name: sinif-7q-db
           property: connectionString
-      - key: ANTHROPIC_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
 databases:
   - name: sinif-7q-db
     plan: free
+
