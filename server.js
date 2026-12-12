@@ -22,8 +22,7 @@ Bazar ertəsi: Azərbaycan dili, Riyaziyyat, İngilis dili, Biologiya, Bədən t
 Çərşənbə axşamı: Riyaziyyat, Tarix, Coğrafiya, Azərbaycan dili, Rus dili, Bədən tərbiyəsi
 Çərşənbə: Fizika, Azərbaycan dili, Riyaziyyat, Tarix, Təsviri incəsənət, Rus dili
 Cümə axşamı: İngilis dili, Riyaziyyat, Kimya, Fizika, Ədəbiyyat, Coğrafiya
-Cümə: Ədəbiyyat, Biologiya, İnformatika, Riyaziyyat, Texnologiya, Sinif saatı
-Zəng: 1) 08:30-09:15, 2) 09:20-10:05, 3) 10:15-11:00, 4) 11:10-11:55, 5) 12:00-12:45, 6) 12:50-13:35`;
+Cümə: Ədəbiyyat, Biologiya, İnformatika, Riyaziyyat, Texnologiya, Sinif saatı`;
 
 const isAdmin = req => !!process.env.ADMIN_PASSWORD && req.get('x-admin-password') === process.env.ADMIN_PASSWORD;
 
@@ -76,15 +75,15 @@ app.post('/api/ask', async (req, res) => {
         'x-goog-api-key': process.env.GEMINI_API_KEY
       },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: `Sən 7q sinfinin sayt köməkçisisən. Yalnız Azərbaycan dilində, qısa və mehriban cavab ver. Yalnız aşağıdakı məlumata əsaslan, bilmədiyin şeyi uydurma və sinif rəhbərinə müraciət etməyi tövsiyə et. Sinif və məktəblə əlaqəsi olmayan suallara cavab vermə.\n${CLASS_INFO}\nElanlar:\n${ann}` }] },
+        systemInstruction: { parts: [{ text: `Sən 7q sinfinin sayt köməkçisisən. Yalnız Azərbaycan dilində, qısa və mehriban cavab ver. Sənin bildiyin məlumat yalnız dərs cədvəli və elanlardır. Yalnız aşağıdakı məlumata əsaslan, bilmədiyin şeyi uydurma və sinif rəhbərinə müraciət etməyi tövsiyə et. Sinif və məktəblə əlaqəsi olmayan suallara cavab vermə.\n${CLASS_INFO}\nElanlar:\n${ann}` }] },
         contents: [{ role: 'user', parts: [{ text: q }] }],
-        generationConfig: { maxOutputTokens: 1000 }
+        generationConfig: { maxOutputTokens: 1000, thinkingConfig: { thinkingBudget: 0 } }
       })
     });
     const data = await resp.json();
     const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
     const text = parts.map(p => p.text || '').join('').trim();
-    if (!text) console.error('Gemini cavabı:', JSON.stringify(data).slice(0, 300));
+    if (!text) console.error('Gemini xətası:', resp.status, JSON.stringify(data).slice(0, 500));
     res.json({ text: text || 'İndi cavab verə bilmədim.' });
   } catch (e) {
     console.error(e.message);
